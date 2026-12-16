@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Queens</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#080808;color:#f5f5f5;font-family:Arial,Helvetica,sans-serif}
+body{min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:24px 12px}
+button{font:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
+#app{width:100%;max-width:620px;text-align:center;margin:0 auto}
+h1{font-size:clamp(2.3rem,8vw,3.6rem);letter-spacing:.18em;margin:12px 0}
+.subtitle{color:#aaa;font-size:.92rem;line-height:1.6;margin:0 auto 28px;max-width:470px}
+.mode-btn,.action-btn{background:#111;color:#fff;border:1px solid #eee;padding:13px 26px;min-width:145px}
+.mode-btn:hover,.action-btn:hover{background:#fff;color:#000}
+#game{display:none}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 auto 15px;max-width:540px}
+.topbar button{background:none;color:#fff;border:1px solid #777;padding:8px 11px}
+.topbar button:hover{background:#fff;color:#000}
+#timer{font-variant-numeric:tabular-nums;font-size:1.1rem;letter-spacing:.05em}
+#board{width:min(100%,540px);aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);margin:0 auto;border:2px solid #eee;overflow:hidden}
+.cell{position:relative;border:1px solid rgba(0,0,0,.42);display:grid;place-items:center;min-width:0;min-height:0;padding:0;color:#111;font-size:clamp(1.2rem,5vw,2rem);font-weight:700}
+.cell .mark{pointer-events:none;line-height:1}
+.cell.x .mark{font-size:clamp(.8rem,3vw,1.3rem);font-weight:400;color:#333}
+.cell.o .mark{font-size:clamp(1.35rem,5.5vw,2.25rem);color:#080808}
+.cell:focus-visible{outline:3px solid #fff;outline-offset:-4px;z-index:1}
+.instructions{color:#aaa;font-size:.82rem;line-height:1.6;margin:13px auto}
+#submit{margin:8px auto 0;background:#f5f5f5;color:#050505;border:1px solid #fff;padding:12px 38px;min-width:170px;font-weight:700;letter-spacing:.08em}
+#submit:hover{background:#bbb}
+#feedback{min-height:26px;margin:13px 0 0;color:#eee;font-weight:700;letter-spacing:.12em}
+#overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.84);z-index:5;align-items:center;justify-content:center;padding:16px}
+.card{position:relative;width:min(100%,400px);background:#101010;border:1px solid #777;padding:32px 22px 24px}
+.close{position:absolute;right:10px;top:8px;background:none;border:0;color:#fff;font-size:29px;padding:2px 8px}
+.card h2{letter-spacing:.2em;margin:5px 0 18px}
+.final-time{font-size:2.2rem;font-weight:700;font-variant-numeric:tabular-nums;margin-bottom:24px}
+.actions{display:flex;gap:10px;flex-wrap:wrap}.actions button{flex:1;min-width:125px}
+@media(max-width:480px){body{padding:16px 10px}.topbar{gap:6px}.topbar button{padding:7px 8px;font-size:.82rem}#board{width:100%}.instructions{font-size:.76rem}}
+</style>
+</head>
+<body>
+<main id="app">
+<section id="menu">
+<h1>QUEENS</h1>
+<p class="subtitle">Place one circle in every row, every column, and every colored region.<br>Circles must not touch each other, not even diagonally.</p>
+<button class="mode-btn" id="start">PLAY</button>
+</section>
+<section id="game">
+<div class="topbar">
+<button id="back">← HOME</button>
+<strong>QUEENS · 8×8</strong>
+<span id="timer">00:00</span>
+</div>
+<div id="board" aria-label="Queens puzzle board"></div>
+<p class="instructions">Click once: X · Double-click: O · Click again: clear<br>Place exactly 8 circles, then submit.</p>
+<button id="submit">SUBMIT</button>
+<div id="feedback" aria-live="polite"></div>
+</section>
+</main>
+<div id="overlay">
+<section class="card">
+<button class="close" id="close" aria-label="Close">×</button>
+<h2>CLEAR!</h2>
+<div class="final-time" id="finalTime">00:00</div>
+<div class="actions"><button class="action-btn" id="again">AGAIN</button><button class="action-btn" id="home">MAIN MENU</button></div>
+</section>
+</div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const N=8;
+const colors=['#f2a7a0','#f3d17a','#a8c8ef','#b8dca9','#d4b5e8','#f0b8d8','#9fd8d1','#d8d0a4'];
+let region=Array(N*N).fill(-1), solution=[], marks=Array(N*N).fill('');
+function shuffled(a){
+ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
+ return a;
+}
+// First create a legal arrangement: one queen in each row/column,
+// with no queens touching, including diagonally.
+function makeSolution(){
+ const out=[];
+ function search(r){
+  if(r===N)return true;
+  for(const c of shuffled([0,1,2,3,4,5,6,7])){
+   if(out.includes(c))continue;
+   if(r&&Math.abs(c-out[r-1])<=1)continue;
+   out[r]=c;if(search(r+1))return true;
+  }
+  out.pop();return false;
+ }
+ search(0);return out.slice();
+}
+// Grow eight connected colored regions from the solution cells.
+function growRegions(sol){
+ const reg=Array(N*N).fill(-1),frontier=[];
+ for(let r=0;r<N;r++){const i=r*N+sol[r];reg[i]=r;frontier.push([i,r])}
+ while(frontier.length){
+  const k=Math.floor(Math.random()*frontier.length);
+  const [i,g]=frontier[k];frontier[k]=frontier[frontier.length-1];frontier.pop();
+  const r=Math.floor(i/N),c=i%N;
+  for(const [dr,dc] of [[-1,0],[1,0],[0,-1],[0,1]]){
+   const rr=r+dr,cc=c+dc;
+   if(rr<0||rr>=N||cc<0||cc>=N)continue;
+   const j=rr*N+cc;
+   if(reg[j]!==-1)continue;
+   reg[j]=g;frontier.push([j,g]);
+  }
+ }
+ return reg;
+}
+// Count all valid solutions, stopping as soon as a second is found.
+function solutionCount(reg){
+ let count=0;const cols=Array(N).fill(false),groups=Array(N).fill(false);
+ function search(r,prevCol){
+  if(count>1)return;
+  if(r===N){count++;return}
+  for(let c=0;c<N;c++){
+   const g=reg[r*N+c];
+   if(cols[c]||groups[g]||(r&&Math.abs(c-prevCol)<=1))continue;
+   cols[c]=true;groups[g]=true;search(r+1,c);cols[c]=false;groups[g]=false;
+   if(count>1)return;
+  }
+ }
+ search(0,-1);return count;
+}
+function generatePuzzle(){
+ // Keep generating until the board has exactly one solution.
+ // A generous cap prevents a pathological device from getting stuck.
+ for(let attempt=0;attempt<12000;attempt++){
+  const candidate=makeSolution(),regions= growRegions(candidate);
+  if(solutionCount(regions)===1){solution=candidate;region=regions;return}
+ }
+ // Extremely unlikely fallback: retain generating until uniqueness is achieved.
+ generatePuzzle();
+}
+let startAt=0,timerId=null,running=false,elapsed=0;
+const fmt=ms=>{let s=Math.floor(ms/1000),m=Math.floor(s/60);return String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function start(){generatePuzzle();marks=Array(N*N).fill('');elapsed=0;running=false;clearInterval(timerId);$('timer').textContent='00:00';$('feedback').textContent='';$('menu').style.display='none';$('game').style.display='block';$('overlay').style.display='none';draw()}
+function draw(){
+ const board=$('board');board.innerHTML='';
+ for(let i=0;i<N*N;i++){
+  const cell=document.createElement('button');cell.type='button';cell.className='cell';cell.style.backgroundColor=colors[region[i]];cell.classList.toggle('x',marks[i]==='x');cell.classList.toggle('o',marks[i]==='o');
+  const mark=document.createElement('span');mark.className='mark';mark.textContent=marks[i]==='x'?'×':marks[i]==='o'?'○':'';cell.append(mark);
+  cell.setAttribute('aria-label',`Row ${Math.floor(i/N)+1}, column ${i%N+1}, ${marks[i]||'empty'}`);
+  let clickTimer=null;
+  cell.addEventListener('click',()=>{
+   if(clickTimer)return;
+   clickTimer=setTimeout(()=>{clickTimer=null;setMark(i,'x')},260);
+  });
+  cell.addEventListener('dblclick',e=>{
+   e.preventDefault();if(clickTimer){clearTimeout(clickTimer);clickTimer=null}setMark(i,'o');
+  });
+  board.append(cell);
+ }
+}
+function setMark(i,next){
+ if(!running){running=true;startAt=performance.now();timerId=setInterval(()=>$('timer').textContent=fmt(performance.now()-startAt),250)}
+ // A normal click cycles empty -> X -> empty. Double-click places O;
+ // double-clicking an existing O clears it.
+ if(next==='o')marks[i]=marks[i]==='o'?'':'o';
+ else marks[i]=marks[i]?'':'x';
+ const el=$('board').children[i],mark=el.querySelector('.mark');
+ mark.textContent=marks[i]==='x'?'×':marks[i]==='o'?'○':'';
+ el.classList.toggle('x',marks[i]==='x');el.classList.toggle('o',marks[i]==='o');
+ el.setAttribute('aria-label',`Row ${Math.floor(i/N)+1}, column ${i%N+1}, ${marks[i]||'empty'}`);
+ $('feedback').textContent='';
+}
+function validate(){
+ const chosen=[];for(let i=0;i<marks.length;i++)if(marks[i]==='o')chosen.push(i);
+ if(chosen.length!==N)return false;
+ const rows=new Set(),cols=new Set(),regions=new Set();
+ for(const i of chosen){
+  const r=Math.floor(i/N),c=i%N,g=region[i];
+  if(rows.has(r)||cols.has(c)||regions.has(g))return false;
+  rows.add(r);cols.add(c);regions.add(g);
+ }
+ for(let a=0;a<chosen.length;a++)for(let b=a+1;b<chosen.length;b++){
+  const r1=Math.floor(chosen[a]/N),c1=chosen[a]%N,r2=Math.floor(chosen[b]/N),c2=chosen[b]%N;
+  if(Math.abs(r1-r2)<=1&&Math.abs(c1-c2)<=1)return false;
+ }
+ return true;
+}
+function submit(){
+ if(validate()){
+  elapsed=running?performance.now()-startAt:0;running=false;clearInterval(timerId);
+  $('finalTime').textContent=fmt(elapsed);$('overlay').style.display='flex';
+ }else $('feedback').textContent='TRY AGAIN';
+}
+function home(){clearInterval(timerId);running=false;$('overlay').style.display='none';$('game').style.display='none';$('menu').style.display='block'}
+$('start').onclick=start;$('submit').onclick=submit;$('again').onclick=start;$('home').onclick=home;$('back').onclick=home;$('close').onclick=home;
+})();
+</script>
+</body></html>
