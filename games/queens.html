@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Queens</title>
+<meta name="claude:search" content="색깔 구역 퍼즐 Queens. 행, 열, 구역마다 왕관을 하나씩 놓고 왕관끼리 닿지 않게 하는 논리 게임. 8×8부터 10×10까지 세 가지 난이도.">
+<style>
+:root{--bg:#eeeaf6;--ink:#241d3d;--sub:#6a6385;--panel:#fff;--accent:#5b3fd1;--on:#fff;--line:#241d3d;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17132a;--ink:#f1eeff;--sub:#a9a2c8;--panel:#251f40;--accent:#a991ff;--on:#1b1533;--line:#0b0817;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#17132a;--ink:#f1eeff;--sub:#a9a2c8;--panel:#251f40;--accent:#a991ff;--on:#1b1533;--line:#0b0817;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+main{max-width:540px;margin:0 auto;padding:20px 14px 32px;text-align:center}
+h1{font:700 3.2rem Georgia,serif;margin:24px 0 8px}
+p{color:var(--sub);line-height:1.7;word-break:keep-all}
+button{font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:0;border-radius:12px;padding:12px 16px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.main{background:var(--accent);color:var(--on)}
+.levels{display:grid;gap:10px;margin-top:28px}
+.levels button{display:flex;justify-content:space-between;padding:18px 20px;box-shadow:0 3px 0 rgba(30,15,80,.16)}
+.levels small{color:var(--sub);font-weight:500}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+#timer{font-size:1.6rem;font-weight:700;font-variant-numeric:tabular-nums}
+#board{display:grid;aspect-ratio:1;border:3px solid var(--line);border-radius:14px;overflow:hidden;touch-action:none;-webkit-touch-callout:none}
+.cell{position:relative;border-radius:0;padding:0;min-width:0;min-height:0;border:solid rgba(36,29,61,.22);border-width:0 1px 1px 0;color:#241d3d;display:grid;place-items:center}
+.cell:focus-visible{outline-offset:-4px;outline-color:#241d3d}
+.cell.t{border-top:2.5px solid var(--line)}.cell.l{border-left:2.5px solid var(--line)}
+.cell svg{width:68%;height:68%;pointer-events:none;fill:currentColor}
+.cell .x{width:34%;height:34%;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;opacity:.55}
+.cell.bad{color:#b80028;background-image:repeating-linear-gradient(45deg,rgba(184,0,40,.35) 0 4px,transparent 4px 9px)}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+#status{min-height:1.5em;font-weight:700;margin:14px 0 0;color:var(--ink)}
+#win{position:fixed;inset:0;background:rgba(14,9,36,.7);display:grid;place-items:center;padding:20px}
+#win>div{background:var(--panel);border-radius:22px;padding:28px 24px;width:min(100%,340px)}
+#win h2{margin:0;font-size:1.8rem}
+#final{font-size:2.8rem;font-weight:700;font-variant-numeric:tabular-nums;margin:12px 0}
+#win button{width:100%;margin-top:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<section id="menu">
+<h1>Queens</h1>
+<p>행, 열, 색깔 구역마다 왕관을 딱 하나씩 놓으세요.<br>왕관끼리는 대각선으로도 닿으면 안 돼요.</p>
+<div class="levels">
+<button data-n="8">어려움 <small>8 × 8</small></button>
+<button data-n="9">고수 <small>9 × 9</small></button>
+<button data-n="10">전문가 <small>10 × 10</small></button>
+</div>
+<p id="loading" role="status"></p>
+</section>
+<section id="game" hidden>
+<div class="bar"><button id="back">처음으로</button><span id="timer">00:00</span><button id="new">새 문제</button></div>
+<div id="board" aria-label="퍼즐판"></div>
+<p id="status" aria-live="polite"></p>
+<div class="tools"><button id="undo">되돌리기</button><button id="clear">모두 지우기</button><button id="giveup">한 칸 힌트</button></div>
+<p>한 번 누르면 ×, 두 번 누르면 왕관, 한 번 더 누르면 지워져요.<br>밀면 여러 칸에 ×를 칠해요.</p>
+</section>
+</main>
+<div id="win" hidden role="dialog" aria-modal="true"><div>
+<h2>완성!</h2><div id="final"></div><p id="best"></p>
+<button class="main" id="again">다음 문제</button><button id="view">퍼즐판 보기</button>
+</div></div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const colors=['#ffaaa0','#ffd166','#9cc4ff','#aee09a','#cdb1f5','#ffb3da','#8edbd3','#e3d3a1','#ffbd85','#c9cfdd'];
+const crown='<svg viewBox="0 0 24 24"><path d="M3 7l5 4 4-7 4 7 5-4-2 11H5zM5 20h14v2H5z"/></svg>';
+const cross='<svg class="x" viewBox="0 0 24 24"><path d="M4 4l16 16M20 4L4 20"/></svg>';
+let N=8,reg=[],sol=[],marks=[],history=[],t0=0,tick=null,done=false,busy=false;
+const rnd=n=>Math.floor(Math.random()*n);
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+const touch=(a,b)=>Math.abs((a/N|0)-(b/N|0))<=1&&Math.abs(a%N-b%N)<=1;
+const near=i=>[i>=N?i-N:-1,i<N*N-N?i+N:-1,i%N?i-1:-1,i%N<N-1?i+1:-1].filter(j=>j>=0);
+
+function makeSolution(){
+ const out=[];
+ (function go(r){
+  if(r===N)return true;
+  for(const c of shuffle([...Array(N).keys()])){
+   if(out.includes(c)||(r&&Math.abs(c-out[r-1])<2))continue;
+   out.push(c);if(go(r+1))return true;out.pop();
+  }
+  return false;
+ })(0);
+ return out;
+}
+function grow(s){
+ const g=Array(N*N).fill(-1),w=s.map(()=>.15+Math.random()**2);
+ s.forEach((c,r)=>g[r*N+c]=r);
+ for(let left=N*N-N;left>0;left--){
+  const edges=[];let total=0;
+  g.forEach((v,i)=>{if(v>=0)for(const j of near(i))if(g[j]<0){edges.push([j,v]);total+=w[v]}});
+  let x=Math.random()*total,k=0;
+  while(k<edges.length-1&&(x-=w[edges[k][1]])>0)k++;
+  g[edges[k][0]]=edges[k][1];
+ }
+ return g;
+}
+function solutions(g){
+ const found=[],path=[],cols=[],used=[];
+ (function go(r){
+  if(r===N){found.push(path.slice());return}
+  for(let c=0;c<N&&found.length<2;c++){
+   const k=g[r*N+c];
+   if(cols[c]||used[k]||(r&&Math.abs(c-path[r-1])<2))continue;
+   cols[c]=used[k]=true;path[r]=c;go(r+1);cols[c]=used[k]=false;
+  }
+ })(0);
+ return found;
+}
+function connected(g,k,without){
+ const cells=[];g.forEach((v,i)=>{if(v===k&&i!==without)cells.push(i)});
+ if(cells.length<2)return false;
+ const seen=new Set([cells[0]]);
+ for(const i of seen)for(const j of near(i))if(j!==without&&g[j]===k)seen.add(j);
+ return seen.size===cells.length;
+}
+// 다른 정답이 나오면 구역 경계를 옮겨 없앤다
+function makeUnique(g,s){
+ for(let step=0;step<150;step++){
+  const other=solutions(g).find(o=>o.some((c,r)=>c!==s[r]));
+  if(!other)return true;
+  let moved=false;
+  for(const r of shuffle([...Array(N).keys()])){
+   if(other[r]===s[r])continue;
+   const i=r*N+other[r],from=g[i];
+   const to=shuffle(near(i).map(j=>g[j]).filter(k=>k!==from))[0];
+   if(to===undefined||!connected(g,from,i))continue;
+   g[i]=to;moved=true;break;
+  }
+  if(!moved)return false;
+ }
+ return false;
+}
+function combos(a,k,start=0,pre=[],out=[]){
+ if(pre.length===k)out.push(pre);
+ else for(let i=start;i<a.length;i++)combos(a,k,i+1,[...pre,a[i]],out);
+ return out;
+}
+// 사람처럼 추론만으로 풀어 보고 난이도 점수를 매긴다. 못 풀면 -1
+function rate(g){
+ const all=[...Array(N*N).keys()],ids=[...Array(N).keys()];
+ const unit=[i=>i/N|0,i=>i%N,i=>g[i]];
+ const cells=unit.map(f=>ids.map(u=>all.filter(i=>f(i)===u)));
+ const hits=(q,i)=>q!==i&&(touch(q,i)||unit.some(f=>f(q)===f(i)));
+ const live=Array(N*N).fill(true),queens=new Set();
+ let score=0;
+ const single=()=>{
+  for(const type of cells)for(const u of type){
+   if(u.some(i=>queens.has(i)))continue;
+   const c=u.filter(i=>live[i]);
+   if(c.length===1){queens.add(c[0]);all.forEach(i=>{if(hits(c[0],i))live[i]=false});return true}
+  }
+  return false;
+ };
+ const confine=k=>{
+  for(const [a,b] of [[2,0],[2,1],[0,2],[1,2]]){
+   const open=ids.filter(u=>!cells[a][u].some(i=>queens.has(i)));
+   for(const set of combos(open,k)){
+    const span=new Set();
+    set.forEach(u=>cells[a][u].forEach(i=>{if(live[i])span.add(unit[b](i))}));
+    if(span.size!==k)continue;
+    let cut=false;
+    for(const v of span)for(const i of cells[b][v])if(live[i]&&!set.includes(unit[a](i))){live[i]=false;cut=true}
+    if(cut)return true;
+   }
+  }
+  return false;
+ };
+ const probe=()=>{
+  for(const q of all){
+   if(!live[q]||queens.has(q))continue;
+   const dead=cells.some(type=>type.some(u=>!u.includes(q)&&!u.some(i=>queens.has(i))&&u.every(i=>!live[i]||hits(q,i))));
+   if(dead){live[q]=false;return true}
+  }
+  return false;
+ };
+ while(queens.size<N){
+  if(single())continue;
+  if(confine(1))score+=1;
+  else if(confine(2))score+=5;
+  else if(probe())score+=3;
+  else if(confine(3))score+=8;
+  else return -1;
+ }
+ return score;
+}
+function generate(){
+ const goal={8:30,9:40,10:50}[N],end=Date.now()+2500;
+ let best=null;
+ while(!best||(Date.now()<end&&best.score<goal)){
+  const s=makeSolution(),g=grow(s);
+  if(!makeUnique(g,s))continue;
+  if([...Array(N).keys()].some(k=>g.filter(v=>v===k).length<2))continue;
+  const score=rate(g);
+  if(score>=0&&(!best||score>best.score))best={g,s,score};
+ }
+ reg=best.g;sol=best.s.map((c,r)=>r*N+c);
+}
+
+const fmt=ms=>{const s=ms/1000|0;return String(s/60|0).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function newGame(n){
+ if(busy)return;
+ busy=true;N=n;clearInterval(tick);
+ $('win').hidden=true;$('game').hidden=true;$('menu').hidden=false;
+ $('loading').textContent='문제를 만드는 중이에요…';
+ setTimeout(()=>{
+  generate();
+  marks=Array(N*N).fill(0);history=[];done=false;busy=false;
+  $('loading').textContent='';$('menu').hidden=true;$('game').hidden=false;
+  build();draw();
+  t0=Date.now();$('timer').textContent='00:00';
+  tick=setInterval(()=>$('timer').textContent=fmt(Date.now()-t0),250);
+ },60);
+}
+function build(){
+ const b=$('board');b.innerHTML='';
+ b.style.gridTemplate=`repeat(${N},1fr)/repeat(${N},1fr)`;
+ for(let i=0;i<N*N;i++){
+  const c=document.createElement('button');
+  c.type='button';c.dataset.i=i;c.style.backgroundColor=colors[reg[i]];
+  c.className='cell'+(i>=N&&reg[i-N]!==reg[i]?' t':'')+(i%N&&reg[i-1]!==reg[i]?' l':'');
+  c.onclick=e=>{if(e.detail===0){save();cycle(i)}};
+  b.append(c);
+ }
+}
+function draw(){
+ const q=[];marks.forEach((m,i)=>{if(m===2)q.push(i)});
+ const bad=new Set(q.filter(i=>q.some(j=>i!==j&&((i/N|0)===(j/N|0)||i%N===j%N||reg[i]===reg[j]||touch(i,j)))));
+ [...$('board').children].forEach((el,i)=>{
+  el.innerHTML=marks[i]===2?crown:marks[i]===1?cross:'';
+  el.classList.toggle('bad',bad.has(i));
+  el.setAttribute('aria-label',`${(i/N|0)+1}행 ${i%N+1}열 ${['빈칸','X','왕관'][marks[i]]}`);
+ });
+ $('status').textContent=bad.size?'빗금 친 왕관끼리 규칙에 어긋나요':`왕관 ${q.length} / ${N}`;
+ if(!done&&q.length===N&&!bad.size)win();
+}
+function win(){
+ done=true;clearInterval(tick);
+ const ms=Date.now()-t0;let best=ms;
+ try{const old=+localStorage.getItem('queens-best-'+N);if(old&&old<ms)best=old;localStorage.setItem('queens-best-'+N,best)}catch(e){}
+ $('timer').textContent=$('final').textContent=fmt(ms);
+ $('best').textContent=`${N} × ${N} 최고 기록 ${fmt(best)}`;
+ $('win').hidden=false;
+}
+const save=()=>{history.push(marks.slice())};
+function cycle(i){if(done)return;marks[i]=(marks[i]+1)%3;draw()}
+
+// 터치: 타이머로 기다리지 않고 손을 대는 즉시 반영하므로 빠른 두 번 터치도 놓치지 않는다
+let drag=null;
+const at=e=>{const el=document.elementFromPoint(e.clientX,e.clientY),c=el&&el.closest('.cell');return c?+c.dataset.i:null};
+const board=$('board');
+board.addEventListener('pointerdown',e=>{
+ const i=at(e);if(i===null||done||!e.isPrimary||e.button)return;
+ e.preventDefault();save();
+ drag={start:i,last:i,was:marks[i],moved:false};
+ cycle(i);
+});
+window.addEventListener('pointermove',e=>{
+ if(!drag||!e.isPrimary||done)return;
+ const i=at(e);if(i===null||i===drag.last)return;
+ if(!drag.moved){drag.moved=true;if(drag.was!==2)marks[drag.start]=1;else marks[drag.start]=2}
+ drag.last=i;if(!marks[i])marks[i]=1;
+ draw();
+});
+['pointerup','pointercancel'].forEach(t=>window.addEventListener(t,()=>drag=null));
+board.addEventListener('contextmenu',e=>e.preventDefault());
+board.addEventListener('dblclick',e=>e.preventDefault());
+
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>newGame(+b.dataset.n));
+$('new').onclick=$('again').onclick=()=>newGame(N);
+$('back').onclick=()=>{clearInterval(tick);$('game').hidden=true;$('menu').hidden=false};
+$('undo').onclick=()=>{if(!done&&history.length){marks=history.pop();draw()}};
+$('clear').onclick=()=>{if(!done){save();marks.fill(0);draw()}};
+$('giveup').onclick=()=>{
+ if(done)return;
+ const wrong=marks.findIndex((m,i)=>m===2&&!sol.includes(i));
+ const next=wrong>=0?wrong:sol.find(i=>marks[i]!==2);
+ if(next===undefined)return;
+ save();marks[next]=wrong>=0?0:2;draw();
+};
+$('view').onclick=()=>$('win').hidden=true;
+})();
+</script>
+</body>
+</html>
