@@ -59,11 +59,14 @@ async function loadRoute() {
 }
 
 async function loadHome() {
+    document.querySelectorAll("head style").forEach(style => style.remove());
+    
     app.innerHTML = `
         <main class="site-container">
             <header class="site-header">
                 <h1 class="site-title">ARCIILAB Mini Games</h1>
                 <p class="site-description">작은 게임들을 모아놓은 개인 미니게임 사이트</p>
+                <button type="button" id="random-game" class="home-button" style="cursor:pointer;font-size:16px">아무거나</button>
             </header>
             <section>
                 <div id="game-grid" class="game-grid">
@@ -74,6 +77,11 @@ async function loadHome() {
     `;
 
     const grid = document.getElementById("game-grid");
+
+    document.getElementById("random-game").onclick = () => {
+    const cards = grid.querySelectorAll(".game-card");
+    if (cards.length) cards[Math.floor(Math.random() * cards.length)].click();
+};
 
     try {
         const games = await getGames();
