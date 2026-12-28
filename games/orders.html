@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="1부터 25까지 순서대로 빠르게 누르기">
+<title>Orders</title>
+<style>
+body:not(:has(#app)){margin:0;padding:24px 12px;background:#111;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#orders{width:100%;max-width:440px;margin:0 auto;color:#fff;text-align:center;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+#orders *{box-sizing:border-box}
+#orders button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#orders .stats{display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:16px;border:1px solid #292929;border-radius:16px;background:#181818}
+#orders .stats div{padding:12px 4px}
+#orders .stats small{display:block;color:#888;font-size:12px;margin-bottom:4px}
+#orders .stats b{font-size:22px;font-variant-numeric:tabular-nums}
+#orders .board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+#orders .num{aspect-ratio:1;padding:0;border:1px solid #333;border-radius:12px;background:#1d1d1d;color:#fff;font-size:clamp(20px,6vw,28px);font-weight:700}
+#orders .num.gone{position:relative;pointer-events:none;background:transparent;border-color:transparent;color:transparent;animation:orders-flash .28s ease-out}
+#orders .num.gone::before,#orders .num.gone::after{content:"";position:absolute;pointer-events:none;opacity:0}
+#orders .num.gone::before{inset:0;border:2px solid #fff;border-radius:12px;animation:orders-ring .35s ease-out}
+#orders .num.gone::after{left:calc(50% - 3px);top:calc(50% - 3px);width:6px;height:6px;border-radius:50%;animation:orders-spark .4s ease-out}
+@keyframes orders-flash{0%{background:#fff;border-color:#fff;color:#000;transform:scale(1)}35%{background:#fff;color:#000;transform:scale(1.1)}100%{background:transparent;border-color:transparent;color:transparent;transform:scale(.4)}}
+@keyframes orders-ring{0%{opacity:.8;transform:scale(.8)}100%{opacity:0;transform:scale(1.35)}}
+@keyframes orders-spark{0%{opacity:1;box-shadow:0 -8px #fff,8px -4px #fff,8px 4px #fff,0 8px #fff,-8px 4px #fff,-8px -4px #fff}100%{opacity:0;box-shadow:0 -42px #fff,36px -21px #fff,36px 21px #fff,0 42px #fff,-36px 21px #fff,-36px -21px #fff}}
+#orders .num.wrong{background:#fff;color:#000;animation:orders-shake .2s}
+@keyframes orders-shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+#orders .btn{padding:12px 18px;border:1px solid #333;border-radius:10px;background:#222;color:#fff}
+#orders .btn.primary{background:#fff;border-color:#fff;color:#000;font-weight:700}
+#orders .restart{margin-top:18px}
+#orders .modal{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.82)}
+#orders .modal[hidden]{display:none}
+#orders .card{width:100%;max-width:340px;padding:28px 22px;border:1px solid #333;border-radius:20px;background:#181818}
+#orders .grade{font-size:88px;font-weight:800;line-height:1}
+#orders .time{font-size:34px;font-weight:700;margin:12px 0 4px;font-variant-numeric:tabular-nums}
+#orders .info{color:#999;line-height:1.6;margin:0 0 18px}
+#orders .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#orders .actions .primary{grid-column:1/-1}
+@media(prefers-reduced-motion:reduce){#orders .num.wrong,#orders .num.gone,#orders .num.gone::before,#orders .num.gone::after{animation:none}}
+</style>
+</head>
+<body>
+<div id="orders">
+  <div class="stats">
+    <div><small>시간</small><b data-id="timer">0.00</b></div>
+    <div><small>다음 숫자</small><b data-id="next">1</b></div>
+    <div><small>최고 기록</small><b data-id="best">-</b></div>
+  </div>
+  <div class="board" data-id="board"></div>
+  <button type="button" class="btn restart" data-id="restart">다시 섞기</button>
+  <div class="modal" data-id="modal" role="dialog" aria-modal="true" hidden>
+    <div class="card">
+      <div class="grade" data-id="grade"></div>
+      <div class="time" data-id="result"></div>
+      <p class="info" data-id="info"></p>
+      <div class="actions">
+        <button type="button" class="btn primary" data-id="again">다시 하기</button>
+        <button type="button" class="btn" data-id="copy">결과 복사</button>
+        <button type="button" class="btn" data-id="home">홈으로</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById("orders");
+  const el = id => root.querySelector(`[data-id="${id}"]`);
+  const KEY = "orders-best";
+  let next, start, frame, misses, popup, result = "";
+  let best = 0;
+  try { best = Number(localStorage.getItem(KEY)) || 0; } catch (e) {}
+
+  const sec = ms => (ms / 1000).toFixed(2);
+  const showBest = () => el("best").textContent = best ? sec(best) : "-";
+  const gradeOf = s => s < 15 ? "S" : s < 20 ? "A" : s < 27 ? "B" : s < 35 ? "C" : "D";
+
+  function tick() {
+    if (!root.isConnected) return; // 홈으로 나가면 타이머 정지
+    el("timer").textContent = sec(performance.now() - start);
+    frame = requestAnimationFrame(tick);
+  }
+
+  function reset() {
+    cancelAnimationFrame(frame);
+    clearTimeout(popup);
+    next = 1; misses = 0;
+    el("timer").textContent = "0.00";
+    el("next").textContent = 1;
+    el("modal").hidden = true;
+    el("copy").textContent = "결과 복사";
+
+    const nums = Array.from({ length: 25 }, (_, i) => i + 1);
+    for (let i = nums.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [nums[i], nums[j]] = [nums[j], nums[i]];
+    }
+
+    el("board").replaceChildren(...nums.map(n => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "num";
+      b.textContent = n;
+      // 손이 닿는 순간 반응 (click은 키보드 입력용)
+      b.addEventListener("pointerdown", e => { if (e.button === 0) press(b, n); });
+      b.addEventListener("click", e => { if (e.detail === 0) press(b, n); });
+      return b;
+    }));
+  }
+
+  function press(button, n) {
+    if (n < next) return;
+    if (n !== next) {
+      if (next > 1) misses++;
+      button.classList.remove("wrong");
+      void button.offsetWidth;
+      button.classList.add("wrong");
+      setTimeout(() => button.classList.remove("wrong"), 200);
+      return;
+    }
+    if (n === 1) { start = performance.now(); tick(); }
+    button.classList.add("gone");
+    next++;
+    if (next <= 25) el("next").textContent = next;
+    else finish();
+  }
+
+  function finish() {
+    const ms = performance.now() - start;
+    cancelAnimationFrame(frame);
+    el("next").textContent = "끝";
+    el("timer").textContent = sec(ms);
+    const isNew = !best || ms < best;
+    if (isNew) {
+      best = ms;
+      try { localStorage.setItem(KEY, ms); } catch (e) {}
+    }
+    showBest();
+    const grade = gradeOf(ms / 1000);
+    el("grade").textContent = grade;
+    el("result").textContent = `${sec(ms)}초`;
+    el("info").textContent = `실수 ${misses}번 · ${isNew ? "새 최고 기록!" : `최고 기록 ${sec(best)}초`}`;
+    result = `Orders ${grade}등급 · ${sec(ms)}초 · 실수 ${misses}번`;
+    popup = setTimeout(() => el("modal").hidden = false, 400); // 마지막 효과를 보여준 뒤 팝업
+  }
+
+  el("restart").onclick = el("again").onclick = reset;
+  el("copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(result);
+      el("copy").textContent = "복사 완료";
+    } catch (e) {
+      el("copy").textContent = "복사 실패";
+    }
+  };
+  el("home").onclick = () => {
+    const siteHome = document.getElementById("home-button");
+    if (siteHome) siteHome.click();
+    else location.href = "../";
+  };
+
+  showBest();
+  reset();
+})();
+</script>
+</body>
+</html>
